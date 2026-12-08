@@ -53,7 +53,9 @@ function parseTimeRangeDuration(text: string): number | null {
     startHour > HOURS_PER_DAY ||
     endHour > HOURS_PER_DAY ||
     startMin >= MINUTES_PER_HOUR ||
-    endMin >= MINUTES_PER_HOUR;
+    endMin >= MINUTES_PER_HOUR ||
+    (startHour === HOURS_PER_DAY && startMin > 0) ||
+    (endHour === HOURS_PER_DAY && endMin > 0);
 
   if (invalidTime) {
     throw new Error(`Invalid time range format: "${text}"`);
@@ -110,6 +112,19 @@ function parseCurrencyOrUnitNumber(text: string): number {
 }
 
 /**
+ * Returns true if a raw cell represents a missing or empty value.
+ */
+export function isMissingRawCell(value: RawCellValue): boolean {
+  if (value === null || value === undefined) {
+    return true;
+  }
+  if (typeof value === "string") {
+    return MISSING_VALUE_MARKERS.has(value.trim().toLowerCase());
+  }
+  return false;
+}
+
+/**
  * Universal cell value parser: normalizes missing markers, booleans,
  * HH.MM-HH.MM time ranges, m/km distances, and currency/unit strings.
  */
@@ -132,12 +147,13 @@ export function parseRawCell(
     return rawValue;
   }
 
+  if (isMissingRawCell(rawValue)) {
+    return null;
+  }
+
   const trimmed = rawValue.trim();
   const normalized = trimmed.toLowerCase();
 
-  if (MISSING_VALUE_MARKERS.has(normalized)) {
-    return null;
-  }
   if (BINARY_TRUE_WORDS.has(normalized)) {
     return options.binaryTrueValue;
   }
@@ -279,10 +295,9 @@ function cleanCriterionColumn(
   const cleanedColumn: number[] = [];
   const columnImputations: ImputationLog[] = [];
 
-  for (let rowIdx = 0; rowIdx < alternatives.length; rowIdx++) {
-    const alternative = alternatives[rowIdx];
+  for (const [rowIdx, alternative] of alternatives.entries()) {
     const cell = parsedColumn[rowIdx];
-    if (!alternative || !cell) {
+    if (!cell) {
       continue;
     }
 
@@ -470,31 +485,13 @@ function computeZeroPointAndSignedAreas(betaMatrix: number[][]): {
 }
 
 function computeAgrpcMatrix(signedAreas: number[]): number[][] {
-  const n = signedAreas.length;
-  const matrix: number[][] = Array.from({ length: n }, () =>
-    new Array<number>(n).fill(0)
-  );
-
-  for (let i = 0; i < n; i++) {
-    const sI = signedAreas[i] ?? 0;
+  return signedAreas.map((sI) => {
     const absSi = Math.abs(sI);
-    for (let j = i; j < n; j++) {
-      const sJ = signedAreas[j] ?? 0;
-      const absSj = Math.abs(sJ);
-      const numerator = 1 + absSi + absSj;
-      const denominator = numerator + Math.abs(sI - sJ);
-      const epsilon = numerator / denominator;
-
-      const rowI = matrix[i];
-      const rowJ = matrix[j];
-      if (rowI && rowJ) {
-        rowI[j] = epsilon;
-        rowJ[i] = epsilon;
-      }
-    }
-  }
-
-  return matrix;
+    return signedAreas.map((sJ) => {
+      const numerator = 1 + absSi + Math.abs(sJ);
+      return numerator / (numerator + Math.abs(sI - sJ));
+    });
+  });
 }
 
 function computeGroupCriterionWeights(

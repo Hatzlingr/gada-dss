@@ -4,8 +4,8 @@ import {
   BINARY_TRUE_WORDS,
   DEFAULT_GADA_OPTIONS,
   DEFAULT_LIKERT_SCORE,
-  MISSING_VALUE_MARKERS,
 } from "./constants";
+import { isMissingRawCell } from "./engine";
 import type {
   AlternativeItem,
   CriterionConfig,
@@ -128,16 +128,6 @@ function parsePositiveNumber(
   return parsed;
 }
 
-function isMissingOrEmpty(value: RawCellValue): boolean {
-  if (value === null || value === undefined) {
-    return true;
-  }
-  if (typeof value === "string") {
-    return MISSING_VALUE_MARKERS.has(value.trim().toLowerCase());
-  }
-  return false;
-}
-
 function isBooleanEntry(value: RawCellValue): boolean {
   if (typeof value === "boolean") {
     return true;
@@ -159,7 +149,7 @@ function detectBinaryColumn(
 
   for (const row of rows) {
     const cell = row[colIndex];
-    if (isMissingOrEmpty(cell)) {
+    if (isMissingRawCell(cell)) {
       continue;
     }
     nonMissingCount += 1;
@@ -228,13 +218,11 @@ function buildGenericCriteria(
 ): CriterionConfig[] {
   const criteria: CriterionConfig[] = [];
 
-  for (let col = startCriterionCol; col < headers.length; col++) {
-    const rawHeader = headers[col];
-    if (rawHeader === undefined) {
-      continue;
-    }
+  for (const [offset, rawHeader] of headers
+    .slice(startCriterionCol)
+    .entries()) {
     const index = criteria.length + 1;
-    const isBinary = detectBinaryColumn(rawRows, col);
+    const isBinary = detectBinaryColumn(rawRows, startCriterionCol + offset);
     const { name, type, missingStrategy } = parseCriterionHeader(rawHeader);
 
     criteria.push({
@@ -304,11 +292,7 @@ function parseGenericAlternatives(
     });
 
     const rowValues: Record<string, RawCellValue> = {};
-    for (let cIdx = 0; cIdx < criteria.length; cIdx++) {
-      const criterion = criteria[cIdx];
-      if (!criterion) {
-        continue;
-      }
+    for (const [cIdx, criterion] of criteria.entries()) {
       rowValues[criterion.id] = normalizeCellForStorage(
         row[startCriterionCol + cIdx]
       );

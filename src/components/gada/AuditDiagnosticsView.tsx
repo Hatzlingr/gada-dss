@@ -171,7 +171,7 @@ const MATRIX_TABS: readonly MatrixTabConfig[] = [
   {
     key: "agrpcMatrix",
     tabLabel: "4. AGRPC (εᵢⱼ)",
-    title: "Matriks Absolute Grey Relational Preference Coefficient (εᵢⱼ)",
+    title: "Matriks Absolute Grey Relational Pairwise Comparison (εᵢⱼ)",
     formulaDescription:
       "εᵢⱼ = (1 + |sᵢ| + |sⱼ|) / (1 + |sᵢ| + |sⱼ| + |sᵢ − sⱼ|) — matriks simetris dengan diagonal utama 1.000000 (N × N).",
     rowHeader: "Responden",
@@ -285,7 +285,7 @@ function ConsistencyKpiStrip({
   const kpiCards = [
     {
       label: "Minimum √αᵢ",
-      value: summary ? formatConsistencyMetric(summary.minItem.sqrtAlpha) : "—",
+      value: summary ? summary.minItem.sqrtAlpha.toFixed(SUMMARY_DECIMALS) : "—",
       icon: (
         <ArrowDownRight className="size-4 text-amber-500" aria-hidden="true" />
       ),
@@ -293,12 +293,12 @@ function ConsistencyKpiStrip({
         ? summary.minItem.name
         : "Data responden tidak tersedia",
       footerRight: summary
-        ? `α = ${formatConsistencyMetric(summary.minItem.alpha)}`
+        ? `α = ${summary.minItem.alpha.toFixed(SUMMARY_DECIMALS)}`
         : null,
     },
     {
       label: "Maksimum √αᵢ",
-      value: summary ? formatConsistencyMetric(summary.maxItem.sqrtAlpha) : "—",
+      value: summary ? summary.maxItem.sqrtAlpha.toFixed(SUMMARY_DECIMALS) : "—",
       icon: (
         <ArrowUpRight className="size-4 text-emerald-500" aria-hidden="true" />
       ),
@@ -306,12 +306,12 @@ function ConsistencyKpiStrip({
         ? summary.maxItem.name
         : "Data responden tidak tersedia",
       footerRight: summary
-        ? `α = ${formatConsistencyMetric(summary.maxItem.alpha)}`
+        ? `α = ${summary.maxItem.alpha.toFixed(SUMMARY_DECIMALS)}`
         : null,
     },
     {
       label: "Rata-rata √αᵢ Kelompok",
-      value: summary ? formatConsistencyMetric(summary.avgSqrtAlpha) : "—",
+      value: summary ? summary.avgSqrtAlpha.toFixed(SUMMARY_DECIMALS) : "—",
       icon: <Users className="size-4 text-primary" aria-hidden="true" />,
       footerLeft: summary
         ? `Total ${summary.total} responden`
@@ -510,25 +510,25 @@ function ConsistencyTableCard({
                         className="text-right font-mono text-xs tabular-nums"
                         title={item.signedArea.toFixed(MATRIX_DECIMALS)}
                       >
-                        {formatConsistencyMetric(item.signedArea)}
+                        {item.signedArea.toFixed(SUMMARY_DECIMALS)}
                       </TableCell>
                       <TableCell
                         className="text-right font-mono text-xs tabular-nums"
                         title={item.absSignedArea.toFixed(MATRIX_DECIMALS)}
                       >
-                        {formatConsistencyMetric(item.absSignedArea)}
+                        {item.absSignedArea.toFixed(SUMMARY_DECIMALS)}
                       </TableCell>
                       <TableCell
                         className="text-right font-mono text-xs tabular-nums"
                         title={item.alpha.toFixed(MATRIX_DECIMALS)}
                       >
-                        {formatConsistencyMetric(item.alpha)}
+                        {item.alpha.toFixed(SUMMARY_DECIMALS)}
                       </TableCell>
                       <TableCell
                         className="text-right font-mono text-xs font-semibold tabular-nums"
                         title={item.sqrtAlpha.toFixed(MATRIX_DECIMALS)}
                       >
-                        {formatConsistencyMetric(item.sqrtAlpha)}
+                        {item.sqrtAlpha.toFixed(SUMMARY_DECIMALS)}
                       </TableCell>
                       <TableCell className="text-right">
                         <Badge variant="outline" className={badge.className}>
@@ -584,10 +584,6 @@ function MatrixInspectorCard({
   );
 
   const handleCopyMatrix = async (format: CopyFormat) => {
-    if (activeMatrixData.rows.length === 0) {
-      return;
-    }
-
     const formattedText =
       format === "markdown"
         ? formatMatrixAsMarkdown(activeMatrixData.headers, activeMatrixData.rows)
@@ -756,17 +752,10 @@ function MatrixInspectorCard({
   );
 }
 
-function formatConsistencyMetric(value: number): string {
-  return value.toFixed(SUMMARY_DECIMALS);
-}
-
 function formatMatrixNumber(
   value: number,
   decimals: MatrixTabConfig["decimals"]
 ): string {
-  if (!Number.isFinite(value)) {
-    return "—";
-  }
   if (decimals === "clean") {
     return Number.isInteger(value)
       ? String(value)
@@ -810,10 +799,6 @@ function buildMatrixTableData(
         );
 
   const headers = [config.rowHeader, ...colHeaders];
-
-  if (rawMatrix.length === 0) {
-    return { headers, rows: [], colCount: colHeaders.length, rowCount: 0 };
-  }
 
   const rows: MatrixCellValue[][] = rawMatrix.map((rowValues, rowIdx) => {
     const label = rowLabels[rowIdx] ?? `Baris ${rowIdx + 1}`;

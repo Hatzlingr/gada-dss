@@ -9,13 +9,11 @@ import type { GadaInput } from "@/lib/gada/types";
 export interface SpreadsheetDropzoneProps {
   onImported: (input: GadaInput, fileName: string) => void;
   helperText: string;
-  compact?: boolean;
 }
 
 export function SpreadsheetDropzone({
   onImported,
   helperText,
-  compact = false,
 }: SpreadsheetDropzoneProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -82,18 +80,13 @@ export function SpreadsheetDropzone({
           setIsDragging(false);
           void handleFiles(event.dataTransfer.files);
         }}
-        className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed px-4 text-center transition-colors ${
-          compact ? "py-5" : "min-h-40 py-6"
-        } ${
+        className={`flex min-h-40 cursor-pointer flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed px-4 py-6 text-center transition-colors ${
           isDragging
             ? "border-primary bg-primary/5"
             : "border-border bg-muted/20 hover:border-primary/50 hover:bg-muted/40"
         }`}
       >
-        <Upload
-          className={`${compact ? "size-5" : "size-6"} text-muted-foreground`}
-          aria-hidden="true"
-        />
+        <Upload className="size-6 text-muted-foreground" aria-hidden="true" />
         <p className="text-sm font-medium text-foreground">
           {isImporting
             ? "Memproses file spreadsheet..."

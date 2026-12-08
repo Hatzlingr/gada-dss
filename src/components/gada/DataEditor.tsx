@@ -1,16 +1,8 @@
 "use client";
 
-import { type ReactNode, useId, useMemo, useState } from "react";
-import {
-  CheckCircle2,
-  Database,
-  FileSpreadsheet,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { type ReactNode, useMemo, useState } from "react";
+import { Database, Plus, Trash2 } from "lucide-react";
 import { getCriterionTypeBadgeClass } from "@/components/gada/gada-ui";
-import { SpreadsheetDropzone } from "@/components/gada/SpreadsheetDropzone";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,7 +13,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -39,7 +30,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DEFAULT_LIKERT_SCORE } from "@/lib/gada/constants";
+import {
+  DEFAULT_LIKERT_SCORE,
+} from "@/lib/gada/constants";
+import { isMissingRawCell } from "@/lib/gada/engine";
 import type {
   AlternativeItem,
   CriterionConfig,
@@ -234,9 +228,6 @@ function DeleteRowButton({
 }
 
 export function DataEditor({ input, result, onChange }: DataEditorProps) {
-  const [importSuccess, setImportSuccess] = useState<string | null>(null);
-  const datasetInputId = useId();
-
   const excludedById = useMemo(() => {
     const map = new Map<string, ExcludedCriterion>();
     if (!result) {
@@ -261,65 +252,6 @@ export function DataEditor({ input, result, onChange }: DataEditorProps) {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader className="border-b pb-4">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <FileSpreadsheet
-              className="size-4 text-primary"
-              aria-hidden="true"
-            />
-            Judul &amp; Ganti File Dataset
-          </CardTitle>
-          <CardDescription>
-            Ubah judul dataset atau unggah file .xlsx, .xls, maupun .csv baru
-            untuk mengganti matriks aktif.
-          </CardDescription>
-        </CardHeader>
-
-        <CardContent className="space-y-4 pt-4">
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-            <div className="space-y-2">
-              <Label htmlFor={datasetInputId}>Judul Dataset</Label>
-              <Input
-                id={datasetInputId}
-                value={input.datasetName ?? ""}
-                onChange={(event) =>
-                  onChange({ ...input, datasetName: event.target.value })
-                }
-                placeholder="Contoh: Pemilihan Laptop Terbaik"
-              />
-              <p className="text-xs text-muted-foreground">
-                Ditampilkan pada header aplikasi dan nama file ekspor Excel.
-              </p>
-            </div>
-
-            <div className="lg:col-span-2">
-              <SpreadsheetDropzone
-                compact
-                helperText="Sheet 1: Alternatif & Kriteria. Sheet 2 opsional: Skor Responden (1–5)."
-                onImported={(parsed, fileName) => {
-                  onChange(parsed);
-                  setImportSuccess(
-                    `Berhasil mengimpor "${fileName}": ${parsed.alternatives.length} alternatif, ${parsed.criteria.length} kriteria, ${parsed.respondents.length} responden.`
-                  );
-                }}
-              />
-            </div>
-          </div>
-
-          {importSuccess !== null ? (
-            <Alert>
-              <CheckCircle2
-                className="size-4 text-emerald-600 dark:text-emerald-400"
-                aria-hidden="true"
-              />
-              <AlertTitle>Dataset Diperbarui</AlertTitle>
-              <AlertDescription>{importSuccess}</AlertDescription>
-            </Alert>
-          ) : null}
-        </CardContent>
-      </Card>
-
       <Card>
         <CardHeader className="border-b pb-4">
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -399,6 +331,21 @@ function CriteriaCrudTab({
   excludedById: ReadonlyMap<string, ExcludedCriterion>;
   onChange: (next: GadaInput) => void;
 }) {
+  const missingCountById = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const criterion of input.criteria) {
+      let missingCount = 0;
+      for (const alt of input.alternatives) {
+        const raw = input.alternativeValues[alt.id]?.[criterion.id];
+        if (isMissingRawCell(raw)) {
+          missingCount += 1;
+        }
+      }
+      counts.set(criterion.id, missingCount);
+    }
+    return counts;
+  }, [input.alternatives, input.alternativeValues, input.criteria]);
+
   const handleAddCriterion = () => {
     const existingIds = new Set(input.criteria.map((c) => c.id));
     const existingCodes = new Set(
@@ -468,10 +415,11 @@ function CriteriaCrudTab({
           <>
             Kriteria bertipe{" "}
             <span className="font-medium text-foreground">Cost</span> (lebih
-            kecil lebih baik) otomatis mengatur strategi nilai kosong ke{" "}
-            <code className="font-mono">penalty_max</code>;{" "}
-            <span className="font-medium text-foreground">Benefit</span> ke{" "}
-            <code className="font-mono">min_value</code>.
+            kecil lebih baik) atau{" "}
+            <span className="font-medium text-foreground">Benefit</span> (lebih
+            besar lebih baik). Pengaturan{" "}
+            <span className="font-medium text-foreground">Strategi Missing</span>{" "}
+            otomatis muncul hanya pada kriteria yang memiliki sel kosong.
           </>
         }
         addLabel="Tambah Kriteria"
@@ -499,6 +447,8 @@ function CriteriaCrudTab({
           ) : (
             input.criteria.map((criterion) => {
               const excluded = excludedById.get(criterion.id);
+              const missingCount = missingCountById.get(criterion.id) ?? 0;
+              const hasMissing = missingCount > 0;
 
               return (
                 <TableRow
@@ -518,7 +468,7 @@ function CriteriaCrudTab({
                     />
                   </TableCell>
                   <TableCell>
-                    <div className="space-y-1">
+                    <div className="flex flex-col items-start gap-1.5">
                       <Input
                         value={criterion.name}
                         onChange={(event) =>
@@ -596,41 +546,57 @@ function CriteriaCrudTab({
                     </Button>
                   </TableCell>
                   <TableCell>
-                    <Select
-                      value={criterion.missingStrategy}
-                      onValueChange={(val) => {
-                        if (!isImputationStrategy(val)) {
-                          return;
-                        }
-                        handleUpdateCriterion(criterion.id, {
-                          missingStrategy: val,
-                          ...(val === "custom_penalty" &&
-                          criterion.customPenalty === undefined
-                            ? { customPenalty: DEFAULT_CUSTOM_PENALTY }
-                            : {}),
-                        });
-                      }}
-                    >
-                      <SelectTrigger
-                        size="sm"
-                        className="w-44"
-                        aria-label={`Strategi missing ${criterion.name}`}
-                      >
-                        <SelectValue>
-                          {IMPUTATION_STRATEGY_LABELS[criterion.missingStrategy]}
-                        </SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        {IMPUTATION_STRATEGIES.map((strategy) => (
-                          <SelectItem key={strategy} value={strategy}>
-                            {IMPUTATION_STRATEGY_LABELS[strategy]}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    {hasMissing ? (
+                      <div className="flex flex-col items-start gap-1">
+                        <Select
+                          value={criterion.missingStrategy}
+                          onValueChange={(val) => {
+                            if (!isImputationStrategy(val)) {
+                              return;
+                            }
+                            handleUpdateCriterion(criterion.id, {
+                              missingStrategy: val,
+                              ...(val === "custom_penalty" &&
+                              criterion.customPenalty === undefined
+                                ? { customPenalty: DEFAULT_CUSTOM_PENALTY }
+                                : {}),
+                            });
+                          }}
+                        >
+                          <SelectTrigger
+                            size="sm"
+                            className="w-44"
+                            aria-label={`Strategi missing ${criterion.name}`}
+                          >
+                            <SelectValue>
+                              {
+                                IMPUTATION_STRATEGY_LABELS[
+                                  criterion.missingStrategy
+                                ]
+                              }
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>
+                            {IMPUTATION_STRATEGIES.map((strategy) => (
+                              <SelectItem key={strategy} value={strategy}>
+                                {IMPUTATION_STRATEGY_LABELS[strategy]}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <span className="text-[11px] text-muted-foreground">
+                          {missingCount} sel kosong
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        Tidak ada data kosong
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell>
-                    {criterion.missingStrategy === "custom_penalty" ? (
+                    {hasMissing &&
+                    criterion.missingStrategy === "custom_penalty" ? (
                       <NumberDraftInput
                         value={criterion.customPenalty ?? DEFAULT_CUSTOM_PENALTY}
                         min={0.0001}

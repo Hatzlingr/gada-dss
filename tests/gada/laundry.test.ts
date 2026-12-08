@@ -59,6 +59,7 @@ describe("Layer A: parseRawCell universal parser", () => {
     expect(parseRawCell("07.00 - 21.30")).toBe(14.5);
     expect(parseRawCell("09:00-18:00")).toBe(9);
     expect(parseRawCell("22.00 - 06.00")).toBe(8);
+    expect(() => parseRawCell("08.00 - 24.30")).toThrow(/Invalid time range format/);
   });
 
   it("maps case-insensitive binary text and missing markers", () => {
@@ -277,10 +278,9 @@ describe("Edge Cases, Guards, and Multi-Domain Generality", () => {
 
     const zeroVarianceCollapse: GadaInput = {
       ...laundrySeedInput,
-      criteria: [
-        laundrySeedInput.criteria[0]!,
-        laundrySeedInput.criteria[8]!, // QRIS (zero variance)
-      ],
+      criteria: laundrySeedInput.criteria.filter(
+        (c) => c.code === "C1" || c.code === "QRIS"
+      ),
     };
     expect(() => runGadaAnalysis(zeroVarianceCollapse)).toThrow(/non-zero variance/);
 

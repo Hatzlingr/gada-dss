@@ -45,17 +45,20 @@ export default function HomePage() {
   const [gadaInput, setGadaInput] = useState<GadaInput | null>(null);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("results");
 
-  const analysis = useMemo(() => {
+  const analysis = useMemo<{
+    result: GadaOutput | null;
+    error: string | null;
+  } | null>(() => {
     if (gadaInput === null) {
       return null;
     }
 
     try {
       const result = runGadaAnalysis(gadaInput);
-      return { result, error: null as string | null };
+      return { result, error: null };
     } catch (err) {
       return {
-        result: null as GadaOutput | null,
+        result: null,
         error:
           err instanceof Error
             ? err.message
@@ -163,7 +166,7 @@ export default function HomePage() {
           />
         ) : (
           <>
-            {analysis?.error !== null && analysis?.error !== undefined ? (
+            {analysis?.error ? (
               <Alert variant="destructive">
                 <AlertCircle className="size-4" aria-hidden="true" />
                 <AlertTitle>Validasi Data GADA Gagal</AlertTitle>

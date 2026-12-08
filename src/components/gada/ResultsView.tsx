@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactElement, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useState } from "react";
 import {
   BarChart3,
   CheckCircle2,
@@ -57,22 +57,7 @@ const WEIGHT_PCT_DECIMALS = 2;
 const CHART_HEIGHT = 340;
 const CHART_MARGIN = { top: 8, right: 24, left: 8, bottom: 8 };
 
-const subscribeNoop = (): (() => void) => () => {};
-
-function useIsClient(): boolean {
-  return useSyncExternalStore(
-    subscribeNoop,
-    () => true,
-    () => false
-  );
-}
-
-const chartSkeleton = (
-  <div className="h-[340px] w-full animate-pulse rounded-lg bg-muted/50" />
-);
-
 export function ResultsView({ result }: ResultsViewProps) {
-  const isClient = useIsClient();
   const sortedWeights = [...result.criteriaWeights].sort(
     (a, b) => b.normalizedWeight - a.normalizedWeight || a.rank - b.rank
   );
@@ -86,30 +71,65 @@ export function ResultsView({ result }: ResultsViewProps) {
         aria-label="Visualisasi Skor dan Bobot GADA"
         className="grid grid-cols-1 gap-6 lg:grid-cols-2"
       >
-        <HorizontalBarChartCard
+        <ChartCardShell
           title={`Top ${topTenRankings.length} Alternatif Terbaik`}
           description="Perbandingan Skor Relatif Akhir (R̂ⱼ) hasil agregasi geometrik GADA"
           badgeLabel="Skor R̂ⱼ"
           icon={<BarChart3 className="size-4 text-primary" aria-hidden="true" />}
-          data={topTenRankings}
-          getBarValue={(item) => item.relativeScore}
-          getCategoryLabel={(item) => item.name}
-          yAxisWidth={145}
-          isClient={isClient}
-          getItemKey={(item) => item.alternativeId}
-          getBarFill={(item) =>
-            item.rank <= TOP_HIGHLIGHT_COUNT ? "var(--chart-2)" : "var(--chart-1)"
-          }
-          xTickFormatter={(val) => val.toFixed(3)}
-          yTickFormatter={(val) => truncateLabel(val, 20)}
-          tooltipContent={<TopAlternativeTooltip />}
           legends={[
             { colorClass: "bg-(--chart-2)", label: "Top 3" },
             { colorClass: "bg-(--chart-1)", label: "Peringkat lainnya" },
           ]}
-        />
+        >
+          <BarChart
+            data={topTenRankings}
+            layout="vertical"
+            margin={CHART_MARGIN}
+          >
+            <CartesianGrid
+              strokeDasharray="3 3"
+              horizontal={false}
+              className="stroke-border"
+            />
+            <XAxis
+              type="number"
+              tickFormatter={(val: number) => val.toFixed(3)}
+              tick={{ fontSize: 11 }}
+              className="fill-muted-foreground"
+            />
+            <YAxis
+              type="category"
+              dataKey={(item: AlternativeRankingResult) => item.name}
+              width={145}
+              tickFormatter={(val: string) => truncateLabel(val, 20)}
+              tick={{ fontSize: 11 }}
+              className="fill-foreground"
+            />
+            <Tooltip
+              cursor={{ fill: "var(--muted)", opacity: 0.45 }}
+              content={<TopAlternativeTooltip />}
+            />
+            <Bar
+              dataKey={(item: AlternativeRankingResult) => item.relativeScore}
+              radius={[0, 6, 6, 0]}
+              maxBarSize={24}
+              isAnimationActive={false}
+            >
+              {topTenRankings.map((entry) => (
+                <Cell
+                  key={entry.alternativeId}
+                  fill={
+                    entry.rank <= TOP_HIGHLIGHT_COUNT
+                      ? "var(--chart-2)"
+                      : "var(--chart-1)"
+                  }
+                />
+              ))}
+            </Bar>
+          </BarChart>
+        </ChartCardShell>
 
-        <HorizontalBarChartCard
+        <ChartCardShell
           title="Bobot Konsensus Kriteria Aktif (Wₖ)"
           description="Prioritas kriteria terurut menurun dalam persentase (%) dan bobot ternormalisasi"
           badgeLabel="Total 100.00%"
@@ -119,18 +139,6 @@ export function ResultsView({ result }: ResultsViewProps) {
               aria-hidden="true"
             />
           }
-          data={sortedWeights}
-          getBarValue={(item) => item.percentage}
-          getCategoryLabel={(item) => item.name}
-          yAxisWidth={150}
-          isClient={isClient}
-          getItemKey={(item) => item.criterionId}
-          getBarFill={(item) =>
-            item.type === "cost" ? "var(--chart-4)" : "var(--chart-2)"
-          }
-          xTickFormatter={(val) => `${val.toFixed(1)}%`}
-          yTickFormatter={(val) => truncateLabel(val, 21)}
-          tooltipContent={<CriterionWeightTooltip />}
           legends={[
             {
               colorClass: "bg-(--chart-2)",
@@ -141,7 +149,48 @@ export function ResultsView({ result }: ResultsViewProps) {
               label: "Cost (Lebih kecil lebih baik)",
             },
           ]}
-        />
+        >
+          <BarChart data={sortedWeights} layout="vertical" margin={CHART_MARGIN}>
+            <CartesianGrid
+              strokeDasharray="3 3"
+              horizontal={false}
+              className="stroke-border"
+            />
+            <XAxis
+              type="number"
+              tickFormatter={(val: number) => `${val.toFixed(1)}%`}
+              tick={{ fontSize: 11 }}
+              className="fill-muted-foreground"
+            />
+            <YAxis
+              type="category"
+              dataKey={(item: CriterionWeightResult) => item.name}
+              width={150}
+              tickFormatter={(val: string) => truncateLabel(val, 21)}
+              tick={{ fontSize: 11 }}
+              className="fill-foreground"
+            />
+            <Tooltip
+              cursor={{ fill: "var(--muted)", opacity: 0.45 }}
+              content={<CriterionWeightTooltip />}
+            />
+            <Bar
+              dataKey={(item: CriterionWeightResult) => item.percentage}
+              radius={[0, 6, 6, 0]}
+              maxBarSize={24}
+              isAnimationActive={false}
+            >
+              {sortedWeights.map((entry) => (
+                <Cell
+                  key={entry.criterionId}
+                  fill={
+                    entry.type === "cost" ? "var(--chart-4)" : "var(--chart-2)"
+                  }
+                />
+              ))}
+            </Bar>
+          </BarChart>
+        </ChartCardShell>
       </section>
 
       <RankingTableSection rankings={result.rankings} />
@@ -158,6 +207,17 @@ function SummaryStrip({
 }) {
   const topAlternative = result.rankings[0];
   const consistency = summarizeConsistency(result.respondentConsistency);
+  const zeroVarCount = result.excludedCriteria.filter(
+    (c) => c.reason === "zero_variance"
+  ).length;
+  const inactiveCount = result.excludedCriteria.length - zeroVarCount;
+  const excludedParts: string[] = [];
+  if (zeroVarCount > 0) {
+    excludedParts.push(`${zeroVarCount} varians nol dieliminasi`);
+  }
+  if (inactiveCount > 0) {
+    excludedParts.push(`${inactiveCount} nonaktif`);
+  }
 
   return (
     <section
@@ -183,7 +243,7 @@ function SummaryStrip({
           </span>
           {topAlternative ? (
             <span className="font-mono text-sm font-semibold text-foreground tabular-nums">
-              R̂₁ = {formatScore(topAlternative.relativeScore)}
+              R̂₁ = {topAlternative.relativeScore.toFixed(SCORE_DECIMALS)}
             </span>
           ) : null}
         </CardContent>
@@ -204,13 +264,11 @@ function SummaryStrip({
         <CardContent className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span>
             {result.activeCriteria.length} kriteria aktif
-            {result.excludedCriteria.length > 0
-              ? ` (${result.excludedCriteria.length} varians nol dieliminasi)`
-              : ""}
+            {excludedParts.length > 0 ? ` (${excludedParts.join(", ")})` : ""}
           </span>
           {topCriterion ? (
             <span className="font-mono text-sm font-semibold text-foreground tabular-nums">
-              {formatPct(topCriterion.percentage)}
+              {topCriterion.percentage.toFixed(WEIGHT_PCT_DECIMALS)}%
             </span>
           ) : null}
         </CardContent>
@@ -226,7 +284,7 @@ function SummaryStrip({
           </div>
           <CardTitle className="font-mono text-xl font-bold tabular-nums">
             {consistency
-              ? `√ᾱ = ${formatWeight(consistency.avgSqrtAlpha)}`
+              ? `√ᾱ = ${consistency.avgSqrtAlpha.toFixed(WEIGHT_DECIMALS)}`
               : "—"}
           </CardTitle>
         </CardHeader>
@@ -251,41 +309,21 @@ function SummaryStrip({
   );
 }
 
-interface HorizontalBarChartCardProps<T extends object> {
-  title: string;
-  description: string;
-  badgeLabel: string;
-  icon: ReactElement;
-  data: T[];
-  getBarValue: (item: T) => number;
-  getCategoryLabel: (item: T) => string;
-  yAxisWidth: number;
-  isClient: boolean;
-  getItemKey: (item: T) => string;
-  getBarFill: (item: T) => string;
-  xTickFormatter: (value: number) => string;
-  yTickFormatter: (value: string) => string;
-  tooltipContent: ReactElement;
-  legends: ReadonlyArray<{ colorClass: string; label: string }>;
-}
-
-function HorizontalBarChartCard<T extends object>({
+function ChartCardShell({
   title,
   description,
   badgeLabel,
   icon,
-  data,
-  getBarValue,
-  getCategoryLabel,
-  yAxisWidth,
-  isClient,
-  getItemKey,
-  getBarFill,
-  xTickFormatter,
-  yTickFormatter,
-  tooltipContent,
   legends,
-}: HorizontalBarChartCardProps<T>) {
+  children,
+}: {
+  title: string;
+  description: string;
+  badgeLabel: string;
+  icon: ReactNode;
+  legends: ReadonlyArray<{ colorClass: string; label: string }>;
+  children: ReactNode;
+}) {
   return (
     <Card>
       <CardHeader>
@@ -303,49 +341,11 @@ function HorizontalBarChartCard<T extends object>({
         </div>
       </CardHeader>
       <CardContent>
-        {isClient ? (
-          <div className="h-[340px] w-full min-w-0">
-            <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
-              <BarChart data={data} layout="vertical" margin={CHART_MARGIN}>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  horizontal={false}
-                  className="stroke-border"
-                />
-                <XAxis
-                  type="number"
-                  tickFormatter={xTickFormatter}
-                  tick={{ fontSize: 11 }}
-                  className="fill-muted-foreground"
-                />
-                <YAxis
-                  type="category"
-                  dataKey={getCategoryLabel}
-                  width={yAxisWidth}
-                  tickFormatter={yTickFormatter}
-                  tick={{ fontSize: 11 }}
-                  className="fill-foreground"
-                />
-                <Tooltip
-                  cursor={{ fill: "var(--muted)", opacity: 0.45 }}
-                  content={tooltipContent}
-                />
-                <Bar
-                  dataKey={getBarValue}
-                  radius={[0, 6, 6, 0]}
-                  maxBarSize={24}
-                  isAnimationActive={false}
-                >
-                  {data.map((entry) => (
-                    <Cell key={getItemKey(entry)} fill={getBarFill(entry)} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          chartSkeleton
-        )}
+        <div className="h-[340px] w-full min-w-0">
+          <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
+            {children}
+          </ResponsiveContainer>
+        </div>
         <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
           {legends.map((item) => (
             <span key={item.label} className="flex items-center gap-1.5">
@@ -448,13 +448,13 @@ function RankingTableSection({
                     ) : null}
                   </TableCell>
                   <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
-                    {formatScore(row.gadaIndex)}
+                    {row.gadaIndex.toFixed(SCORE_DECIMALS)}
                   </TableCell>
                   <TableCell className="text-right font-mono font-semibold text-foreground tabular-nums">
-                    {formatScore(row.relativeScore)}
+                    {row.relativeScore.toFixed(SCORE_DECIMALS)}
                   </TableCell>
                   <TableCell className="text-right font-mono text-xs text-muted-foreground tabular-nums">
-                    {formatPct(row.relativeScore * PERCENTAGE_SCALE)}
+                    {(row.relativeScore * PERCENTAGE_SCALE).toFixed(WEIGHT_PCT_DECIMALS)}%
                   </TableCell>
                 </TableRow>
               ))
@@ -489,13 +489,13 @@ function TopAlternativeTooltip({
         <div>
           Skor Relatif (<span className="font-mono">R̂ⱼ</span>):{" "}
           <span className="font-mono font-medium text-foreground tabular-nums">
-            {formatScore(item.relativeScore)}
+            {item.relativeScore.toFixed(SCORE_DECIMALS)}
           </span>
         </div>
         <div>
           Indeks GADA (<span className="font-mono">r̂ⱼ</span>):{" "}
           <span className="font-mono font-medium text-foreground tabular-nums">
-            {formatScore(item.gadaIndex)}
+            {item.gadaIndex.toFixed(SCORE_DECIMALS)}
           </span>
         </div>
       </div>
@@ -529,13 +529,13 @@ function CriterionWeightTooltip({
         <div>
           Persentase (<span className="font-mono">Wₖ%</span>):{" "}
           <span className="font-mono font-medium text-foreground tabular-nums">
-            {formatPct(item.percentage)}
+            {item.percentage.toFixed(WEIGHT_PCT_DECIMALS)}%
           </span>
         </div>
         <div>
           Bobot Ternormalisasi (<span className="font-mono">Wₖ</span>):{" "}
           <span className="font-mono font-medium text-foreground tabular-nums">
-            {formatWeight(item.normalizedWeight)}
+            {item.normalizedWeight.toFixed(WEIGHT_DECIMALS)}
           </span>
         </div>
       </div>
@@ -572,18 +572,6 @@ function getRankBadgeClass(rank: number): string {
     return "border-orange-300 bg-orange-500/15 text-orange-800 dark:border-orange-500/40 dark:text-orange-200 font-semibold";
   }
   return "border-border bg-muted/60 text-muted-foreground font-medium";
-}
-
-function formatScore(value: number): string {
-  return value.toFixed(SCORE_DECIMALS);
-}
-
-function formatWeight(value: number): string {
-  return value.toFixed(WEIGHT_DECIMALS);
-}
-
-function formatPct(value: number): string {
-  return `${value.toFixed(WEIGHT_PCT_DECIMALS)}%`;
 }
 
 function truncateLabel(label: string, maxLength = 22): string {

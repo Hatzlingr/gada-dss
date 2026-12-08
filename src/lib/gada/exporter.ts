@@ -109,11 +109,8 @@ function computeAutoColumnWidths(
   return widths;
 }
 
-function buildWorksheet(
-  rows: ReadonlyArray<ReadonlyArray<SheetCell>>
-): XLSX.WorkSheet {
-  const mutableRows: SheetCell[][] = rows.map((row) => [...row]);
-  const worksheet = XLSX.utils.aoa_to_sheet(mutableRows);
+function buildWorksheet(rows: SheetCell[][]): XLSX.WorkSheet {
+  const worksheet = XLSX.utils.aoa_to_sheet(rows);
   worksheet["!cols"] = computeAutoColumnWidths(rows);
   return worksheet;
 }
@@ -312,39 +309,39 @@ function buildAuditMatricesSheetRows(
       matrix: output.auditTrace.cleanedMatrix,
     },
     {
-      title: "2. Reciprocated Operator Matrix (R = [r_jk])",
-      rowHeaderLabel: "Alternative",
-      columnLabels: criterionHeaders,
-      rowLabels: alternativeLabels,
-      matrix: output.auditTrace.reciprocatedMatrix,
-    },
-    {
-      title: "3. Preference Normalization Matrix (Beta = [beta_i(k)])",
+      title: "2. Preference Normalization Matrix (Beta = [beta_i(k)])",
       rowHeaderLabel: "Respondent",
       columnLabels: criterionHeaders,
       rowLabels: respondentLabels,
       matrix: output.auditTrace.betaMatrix,
     },
     {
-      title: "4. Zero-Starting Point Image Matrix (X0 = [x_i^0(k)])",
+      title: "3. Zero-Starting Point Image Matrix (X0 = [x_i^0(k)])",
       rowHeaderLabel: "Respondent",
       columnLabels: criterionHeaders,
       rowLabels: respondentLabels,
       matrix: output.auditTrace.zeroPointMatrix,
     },
     {
-      title: "5. AGRPC Matrix (Epsilon = [epsilon_ij])",
+      title: "4. AGRPC Matrix (Epsilon = [epsilon_ij])",
       rowHeaderLabel: "Respondent",
       columnLabels: respondentLabels,
       rowLabels: respondentLabels,
       matrix: output.auditTrace.agrpcMatrix,
     },
     {
-      title: "6. Weighted Individual Preference Matrix (Theta = [theta_ik])",
+      title: "5. Weighted Individual Preference Matrix (Theta = [theta_ik])",
       rowHeaderLabel: "Respondent",
       columnLabels: criterionHeaders,
       rowLabels: respondentLabels,
       matrix: output.auditTrace.thetaMatrix,
+    },
+    {
+      title: "6. Reciprocated Operator Matrix (R = [r_jk])",
+      rowHeaderLabel: "Alternative",
+      columnLabels: criterionHeaders,
+      rowLabels: alternativeLabels,
+      matrix: output.auditTrace.reciprocatedMatrix,
     },
   ];
 
