@@ -30,6 +30,12 @@ import type {
   RespondentItem,
 } from "./types";
 
+// ============================================================================
+// MODUL 1: Parser & Normalisasi Nilai Sel Mentah
+// Mengonversi berbagai format input (angka, teks, biner, durasi, jarak, uang)
+// menjadi angka murni atau null (jika kosong) sebelum masuk ke matriks GADA.
+// ============================================================================
+
 const TIME_RANGE_REGEX = /^(\d{1,2})[.:](\d{2})\s*[-–—]\s*(\d{1,2})[.:](\d{2})$/;
 const DISTANCE_UNIT_REGEX = /^([+-]?\d+(?:[.,]\d+)?)\s*(km|m)$/i;
 const CURRENCY_PREFIX_REGEX = /^(?:rp|idr|\$)\s*/i;
@@ -38,6 +44,10 @@ const ID_THOUSAND_DOTS_REGEX = /^[+-]?\d{1,3}(?:\.\d{3})+(?:,\d+)?$/;
 const US_THOUSAND_COMMAS_REGEX = /^[+-]?\d{1,3}(?:,\d{3})+(?:\.\d+)?$/;
 const SINGLE_COMMA_DECIMAL_REGEX = /^[+-]?\d+,\d+$/;
 
+/**
+ * Mengurai rentang waktu (mis. "08.00-21.00") menjadi total durasi dalam jam.
+ * Mendukung jam operasional lintas tengah malam dengan menambah 24 jam.
+ */
 function parseTimeRangeDuration(text: string): number | null {
   const match = TIME_RANGE_REGEX.exec(text);
   if (!match) {
@@ -68,6 +78,9 @@ function parseTimeRangeDuration(text: string): number | null {
   return rawDuration <= 0 ? rawDuration + HOURS_PER_DAY : rawDuration;
 }
 
+/**
+ * Mengurai string jarak bersatuan ("m" atau "km") dan menormalisasi ke satuan meter.
+ */
 function parseDistanceWithUnit(text: string): number | null {
   const match = DISTANCE_UNIT_REGEX.exec(text);
   if (!match || match[1] === undefined || match[2] === undefined) {
@@ -83,6 +96,10 @@ function parseDistanceWithUnit(text: string): number | null {
   return unit === "km" ? numericValue * METERS_PER_KILOMETER : numericValue;
 }
 
+/**
+ * Menormalisasi token angka berpemisah ribuan/desimal (format Indonesia & US)
+ * menjadi tipe number standar JavaScript.
+ */
 function normalizeNumericToken(token: string): number {
   if (ID_THOUSAND_DOTS_REGEX.test(token)) {
     return Number(token.replaceAll(".", "").replace(",", "."));
@@ -96,6 +113,9 @@ function normalizeNumericToken(token: string): number {
   return Number(token);
 }
 
+/**
+ * Menghapus awalan mata uang (Rp/IDR/$) dan akhiran satuan teks, lalu mengurai angkanya.
+ */
 function parseCurrencyOrUnitNumber(text: string): number {
   const withoutCurrency = text.replace(CURRENCY_PREFIX_REGEX, "").trim();
   const match = NUMBER_WITH_UNIT_REGEX.exec(withoutCurrency);
@@ -174,6 +194,16 @@ export function parseRawCell(
   return parseCurrencyOrUnitNumber(trimmed);
 }
 
+// ============================================================================
+// MODUL 2 / LANGKAH GADA 1: Preprocessing, Imputasi & Validasi Matriks Alternatif
+// Menyeleksi kriteria aktif, mengurai sel mentah, mengimputasi nilai kosong,
+// memvalidasi syarat x > 0, dan membuang kriteria bervarians nol.
+// ============================================================================
+
+/**
+ * Menentukan nilai pengganti (imputasi) untuk sel kosong berdasarkan strategi
+ * masing-masing kriteria (custom_penalty, penalty_max, min_value, atau mean).
+ */
 function resolveImputedValue(
   criterion: CriterionConfig,
   validValues: number[]
@@ -207,6 +237,10 @@ function resolveImputedValue(
   return total / validValues.length;
 }
 
+/**
+ * Guard positivitas ketat (x > 0): GADA memakai operator resiprokal (1/x) dan ln(x),
+ * sehingga nilai <= 0 atau non-finite tidak diperbolehkan pada sel aktif.
+ */
 function assertStrictlyPositiveCell(
   value: number,
   alternativeName: string,
@@ -219,6 +253,10 @@ function assertStrictlyPositiveCell(
   }
 }
 
+/**
+ * Mengecek apakah seluruh nilai pada satu kolom kriteria identik (varians nol),
+ * karena kriteria tanpa variasi tidak memberi daya pembeda antar alternatif.
+ */
 function isZeroVarianceColumn(values: number[]): boolean {
   if (values.length <= 1) {
     return false;
@@ -235,6 +273,10 @@ interface PreprocessedAlternatives {
   cleanedMatrix: number[][];
 }
 
+/**
+ * Langkah 1.1: Memisahkan kriteria yang aktif (kandidat perhitungan) dan
+ * kriteria yang dinonaktifkan oleh pengguna (dicatat ke excludedCriteria).
+ */
 function partitionCandidateCriteria(criteria: CriterionConfig[]): {
   candidateCriteria: CriterionConfig[];
   excludedCriteria: ExcludedCriterion[];
@@ -259,6 +301,10 @@ function partitionCandidateCriteria(criteria: CriterionConfig[]): {
   return { candidateCriteria, excludedCriteria };
 }
 
+/**
+ * Langkah 1.2: Membersihkan satu kolom kriteria untuk seluruh alternatif:
+ * parse sel mentah -> validasi nilai > 0 -> imputasi sel kosong -> catat log.
+ */
 function cleanCriterionColumn(
   criterion: CriterionConfig,
   alternatives: AlternativeItem[],
@@ -322,6 +368,10 @@ function cleanCriterionColumn(
   return { cleanedColumn, columnImputations };
 }
 
+/**
+ * Langkah 1.3: Mengubah struktur array per-kolom [M][S] menjadi matriks [S][M]
+ * (baris = alternatif, kolom = kriteria aktif).
+ */
 function transposeColumnsToMatrix(
   columns: number[][],
   rowCount: number
@@ -331,6 +381,13 @@ function transposeColumnsToMatrix(
   );
 }
 
+/**
+ * Orkestrator Langkah 1 (Preprocessing):
+ * 1.1 Filter kriteria aktif (minimal MIN_ACTIVE_CRITERIA).
+ * 1.2 Parse & imputasi setiap kolom kriteria.
+ * 1.3 Hapus kolom varians nol jika opsi autoDropZeroVariance aktif.
+ * 1.4 Susun matriks bersih S x M (cleanedMatrix).
+ */
 function preprocessAlternatives(
   criteria: CriterionConfig[],
   alternatives: AlternativeItem[],
@@ -392,6 +449,16 @@ function preprocessAlternatives(
   };
 }
 
+// ============================================================================
+// MODUL 3 / LANGKAH GADA 2: Pembobotan Konsensus Kelompok (AGRPC)
+// Mengukur keselarasan preferensi antar responden (α_i, √α_i) untuk memberi
+// bobot kepercayaan pada tiap responden sebelum diagregasi menjadi bobot kriteria.
+// ============================================================================
+
+/**
+ * Mengklasifikasikan tingkat konsistensi responden (high, moderate, low_warning)
+ * berdasarkan ambang batas nilai alpha (α_i).
+ */
 function classifyConsistencyStatus(alpha: number): ConsistencyStatus {
   if (alpha >= CONSISTENCY_THRESHOLDS.HIGH_MIN_ALPHA) {
     return "high";
@@ -402,6 +469,10 @@ function classifyConsistencyStatus(alpha: number): ConsistencyStatus {
   return "low_warning";
 }
 
+/**
+ * Menyusun peringkat bobot kriteria dari bobot ternormalisasi terbesar ke terkecil
+ * serta mengonversi bobot ke bentuk persentase.
+ */
 function assignCriterionWeightRanks(
   criteria: CriterionConfig[],
   simulatedDeltas: number[],
@@ -439,6 +510,10 @@ interface GroupWeightComputation {
   thetaMatrix: number[][];
 }
 
+/**
+ * Langkah 2.1: Membentuk matriks preferensi ternormalisasi β_i(k) = score_ik / Σ score_i
+ * agar total preferensi setiap responden bernilai 1.
+ */
 function computeBetaMatrix(
   respondents: RespondentItem[],
   activeCriteria: CriterionConfig[],
@@ -460,6 +535,10 @@ function computeBetaMatrix(
   });
 }
 
+/**
+ * Langkah 2.2: Menghitung matriks titik-nol x_i^0(k) = β_i(k) - β_i(0) dan
+ * luas bertanda (signed area) s_i untuk menangkap pola kurva preferensi tiap responden.
+ */
 function computeZeroPointAndSignedAreas(betaMatrix: number[][]): {
   zeroPointMatrix: number[][];
   signedAreas: number[];
@@ -484,6 +563,10 @@ function computeZeroPointAndSignedAreas(betaMatrix: number[][]): {
   return { zeroPointMatrix, signedAreas };
 }
 
+/**
+ * Langkah 2.3: Menghitung matriks AGRPC (ε_ij) antar semua pasangan responden:
+ * ε_ij = (1 + |s_i| + |s_j|) / (1 + |s_i| + |s_j| + |s_i - s_j|).
+ */
 function computeAgrpcMatrix(signedAreas: number[]): number[][] {
   return signedAreas.map((sI) => {
     const absSi = Math.abs(sI);
@@ -494,6 +577,15 @@ function computeAgrpcMatrix(signedAreas: number[]): number[][] {
   });
 }
 
+/**
+ * Orkestrator Langkah 2 (Pembobotan Konsensus Kelompok):
+ * 2.1 Hitung β_i(k) (normalisasi skor responden).
+ * 2.2 Hitung titik-nol x_i^0 dan signed area s_i.
+ * 2.3 Hitung matriks AGRPC (ε_ij).
+ * 2.4 Hitung konsistensi tiap responden α_i = rata-rata baris ε_ij, dan √α_i.
+ * 2.5 Kalikan preferensi dengan bobot konsistensi: θ_ik = β_i(k) * √α_i.
+ * 2.6 Hitung rata-rata geometrik log-space δ(k) lalu normalisasi menjadi bobot w_k.
+ */
 function computeGroupCriterionWeights(
   respondents: RespondentItem[],
   activeCriteria: CriterionConfig[],
@@ -503,6 +595,7 @@ function computeGroupCriterionWeights(
     throw new Error(`At least ${MIN_RESPONDENTS} respondent is required.`);
   }
 
+  // Langkah 2.1–2.3: Normalisasi preferensi, hitung signed area, dan matriks AGRPC
   const betaMatrix = computeBetaMatrix(
     respondents,
     activeCriteria,
@@ -512,6 +605,7 @@ function computeGroupCriterionWeights(
     computeZeroPointAndSignedAreas(betaMatrix);
   const agrpcMatrix = computeAgrpcMatrix(signedAreas);
 
+  // Langkah 2.4: Hitung konsistensi rata-rata α_i, √α_i, dan status tiap responden
   const respondentCount = respondents.length;
   const respondentConsistency: RespondentConsistencyResult[] = respondents.map(
     (respondent, idx) => {
@@ -533,11 +627,13 @@ function computeGroupCriterionWeights(
     }
   );
 
+  // Langkah 2.5: Terapkan bobot kepercayaan √α_i ke preferensi responden (θ_ik)
   const thetaMatrix: number[][] = betaMatrix.map((betaRow, respIdx) => {
     const sqrtAlpha = respondentConsistency[respIdx]?.sqrtAlpha ?? 0;
     return betaRow.map((betaVal) => betaVal * sqrtAlpha);
   });
 
+  // Langkah 2.6a: Agregasi geometrik antar-responden untuk tiap kriteria δ(k)
   // Log-space geometric mean prevents floating-point underflow across large N
   const simulatedDeltas: number[] = activeCriteria.map((_, critIdx) => {
     let logSum = 0;
@@ -548,6 +644,7 @@ function computeGroupCriterionWeights(
     return Math.exp(logSum / respondentCount);
   });
 
+  // Langkah 2.6b: Normalisasi δ(k) menjadi bobot akhir w_k (Σ w_k = 1) & beri ranking
   const deltaSum = simulatedDeltas.reduce((acc, d) => acc + d, 0);
   const normalizedWeights = simulatedDeltas.map((d) => d / deltaSum);
   const criteriaWeights = assignCriterionWeightRanks(
@@ -566,6 +663,15 @@ function computeGroupCriterionWeights(
   };
 }
 
+// ============================================================================
+// MODUL 4 / LANGKAH GADA 3: Transformasi Reciprocating Operator (RO)
+// Menyeragamkan arah seluruh kriteria agar nilai lebih besar selalu lebih baik:
+// kriteria "cost" dibalik menjadi 1/x, sedangkan kriteria "benefit" tetap x.
+// ============================================================================
+
+/**
+ * Langkah 3: Menerapkan Reciprocating Operator pada matriks alternatif bersih.
+ */
 function computeReciprocatedMatrix(
   cleanedMatrix: number[][],
   activeCriteria: CriterionConfig[]
@@ -578,11 +684,21 @@ function computeReciprocatedMatrix(
   );
 }
 
+// ============================================================================
+// MODUL 5 / LANGKAH GADA 4: Indeks GADA & Pemeringkatan Alternatif
+// Menggabungkan nilai RO dan bobot kriteria melalui rata-rata geometrik terbobot,
+// lalu menormalisasi menjadi skor relatif dan mengurutkan peringkat akhir.
+// ============================================================================
+
+/**
+ * Langkah 4: Menghitung indeks GADA (r̂_j), skor relatif (R̂_j), dan ranking akhir.
+ */
 function computeAlternativeRankings(
   alternatives: AlternativeItem[],
   reciprocatedMatrix: number[][],
   weights: CriterionWeightResult[]
 ): AlternativeRankingResult[] {
+  // Langkah 4.1: Hitung Indeks GADA r̂_j = exp(Σ w_k * ln(r_jk)) dalam log-space
   const gadaIndexes = reciprocatedMatrix.map((row) => {
     let weightedLogSum = 0;
     for (let critIdx = 0; critIdx < weights.length; critIdx++) {
@@ -593,6 +709,7 @@ function computeAlternativeRankings(
     return Math.exp(weightedLogSum);
   });
 
+  // Langkah 4.2: Normalisasi r̂_j menjadi skor relatif R̂_j (Σ R̂_j = 1)
   const indexSum = gadaIndexes.reduce((acc, val) => acc + val, 0);
 
   const scored = alternatives.map((alternative, idx) => {
@@ -605,6 +722,7 @@ function computeAlternativeRankings(
     };
   });
 
+  // Langkah 4.3: Urutkan skor relatif menurun (tie-breaker: urutan input awal)
   scored.sort(
     (a, b) =>
       b.relativeScore - a.relativeScore || a.originalIndex - b.originalIndex
@@ -622,17 +740,23 @@ function computeAlternativeRankings(
   }));
 }
 
+// ============================================================================
+// MODUL 6: Entry Point Pipeline GADA
+// ============================================================================
+
 /**
  * Executes the complete adapted Grey Absolute Decision Analysis (GADA) pipeline
  * on any domain dataset.
  */
 export function runGadaAnalysis(input: GadaInput): GadaOutput {
+  // Validasi awal: minimal harus ada 1 alternatif
   if (input.alternatives.length < MIN_ALTERNATIVES) {
     throw new Error(
       `At least ${MIN_ALTERNATIVES} alternative is required, found ${input.alternatives.length}.`
     );
   }
 
+  // Langkah 1: Preprocessing & pembersihan matriks alternatif (S x M)
   const preprocessed = preprocessAlternatives(
     input.criteria,
     input.alternatives,
@@ -640,23 +764,27 @@ export function runGadaAnalysis(input: GadaInput): GadaOutput {
     input.options
   );
 
+  // Langkah 2: Hitung bobot kriteria konsensus kelompok (AGRPC) & konsistensi responden
   const groupWeights = computeGroupCriterionWeights(
     input.respondents,
     preprocessed.activeCriteria,
     input.respondentScores
   );
 
+  // Langkah 3: Transformasi Reciprocating Operator (cost -> 1/x, benefit -> x)
   const reciprocatedMatrix = computeReciprocatedMatrix(
     preprocessed.cleanedMatrix,
     preprocessed.activeCriteria
   );
 
+  // Langkah 4: Hitung indeks GADA (r̂_j), skor relatif (R̂_j), dan ranking akhir
   const rankings = computeAlternativeRankings(
     input.alternatives,
     reciprocatedMatrix,
     groupWeights.criteriaWeights
   );
 
+  // Kembalikan hasil perhitungan beserta jejak matriks audit (auditTrace)
   return {
     activeCriteria: preprocessed.activeCriteria,
     excludedCriteria: preprocessed.excludedCriteria,
